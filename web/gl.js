@@ -784,10 +784,29 @@ void main() {
     rbNow = 0,
     blend = [1, 0, 1, 0];
 
+  const UNIFORM_DEFAULT = /\buniform\s+(float|vec[234])\s+(\w+)\s*=\s*([^;]+);/g;
+  function uniformDefaults(src) {
+    return [...src.matchAll(UNIFORM_DEFAULT)].map(([, type, name, value]) => {
+      const size = type === 'float' ? 1 : +type[3];
+      const v = value
+        .replace(/vec[234]/g, '')
+        .match(/-?\d*\.?\d+/g)
+        .map(Number);
+      return { name, value: v.length < size ? Array(size).fill(v[0]) : v.slice(0, size) };
+    });
+  }
+  function looseNumbers(src) {
+    return src
+      .split('\n')
+      .map(l => (/^\s*#|\bint\b|\[/.test(l) ? l : l.replace(/(?<![\w.]|\de[-+])(\d+)(?![\w.])/gi, '$1.0')))
+      .join('\n');
+  }
+
   function translate(src, type) {
     const vs = type === 35633;
     let t = src
-      .replace(/^\s*#version.*$/m, '')
+      .replace(/^\s*#(version|extension).*$/gm, '')
+      .replace(UNIFORM_DEFAULT, 'uniform $1 $2;')
       .replace(/\battribute\b/g, 'in')
       .replace(/\bvarying\b/g, vs ? 'out' : 'in')
       .replace(/\btexture2D\b/g, 'texture')
@@ -1511,10 +1530,16 @@ void main() {
     },
     shaderSource(id, src) {
       const x = shaders.get(id);
+      x.src = src;
+      x.defaults = uniformDefaults(src);
       gl.shaderSource(x.h, translate(src, x.t));
     },
     compileShader(id) {
-      gl.compileShader(shaders.get(id).h);
+      const x = shaders.get(id);
+      gl.compileShader(x.h);
+      if (gl.getShaderParameter(x.h, gl.COMPILE_STATUS)) return;
+      gl.shaderSource(x.h, translate(looseNumbers(x.src), x.t));
+      gl.compileShader(x.h);
     },
     shaderi: (id, p) => (p === gl.COMPILE_STATUS ? +gl.getShaderParameter(shaders.get(id).h, p) : 0),
     shaderLog: id => gl.getShaderInfoLog(shaders.get(id).h) || '',
@@ -1531,7 +1556,10 @@ void main() {
       return id;
     },
     attachShader(p, x) {
-      gl.attachShader(progs.get(p).h, shaders.get(x).h);
+      const program = progs.get(p),
+        shader = shaders.get(x);
+      program.defaults = (program.defaults || []).concat(shader.defaults || []);
+      gl.attachShader(program.h, shader.h);
     },
     linkProgram(id) {
       const h = progs.get(id).h;
@@ -1539,6 +1567,11 @@ void main() {
       gl.bindAttribLocation(h, 1, 'UV0');
       gl.bindAttribLocation(h, 2, 'Color');
       gl.linkProgram(h);
+      const defaults = progs.get(id).defaults;
+      if (!defaults || !defaults.length || !gl.getProgramParameter(h, gl.LINK_STATUS)) return;
+      gl.useProgram(h);
+      for (const d of defaults) gl[`uniform${d.value.length}fv`](gl.getUniformLocation(h, d.name), d.value);
+      gl.useProgram(prog ? prog.h : null);
     },
     programi: (id, p) => (p === 35714 ? +gl.getProgramParameter(progs.get(id).h, p) : 0),
     programLog: id => gl.getProgramInfoLog(progs.get(id).h) || '',
