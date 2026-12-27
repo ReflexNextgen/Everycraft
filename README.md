@@ -10,9 +10,10 @@ Give it a version and it downloads the original client jar, rewrites the bytecod
 
 ## Versions
 
-130 main ones:
+179 main ones:
 
-- Classic and Infdev: rd-132211 to c0.30_01c, inf-20100618
+- Classic: rd-132211 to c0.30_01c
+- Indev and Infdev: in-20091223-1459 to inf-20100630-1835
 - Alpha 1.0.4 to 1.2.6
 - Beta 1.0 to 1.8.1
 - Release 1.0 to 1.16.5
@@ -53,13 +54,13 @@ java Build.java all
 
 `java Build.java nosound 1.16.5` leaves out every sound for a much smaller file. `full` instead keeps the long nether and underwater ambience, which is off by default because it's huge.
 
-`classic`, `alpha` and `beta` build that whole group. `snapshots` builds the 476 snapshots, pre-releases and April Fools versions, and `list` prints every version there is. Files go in `build/`.
+`classic`, `alpha` and `beta` build that whole group. `snapshots` builds the 483 snapshots, pre-releases and April Fools versions, and `list` prints every version there is. Files go in `build/`.
 
 Old versions take under a minute. 1.13 and up take 3 to 7 minutes each and want 8GB of RAM or more. If you build more than one it does as many at once as your cores and RAM can handle.
 
 The three 2.0 versions need their jars, `2.0-red.jar`, `2.0-blue.jar` and `2.0-purple.jar`, in a folder called `extra/`. Without them they're skipped.
 
-Mojang's own list has no 12w snapshots, so those jars come from the BetaCraft archive and are checked against known checksums.
+Mojang's own list has no Indev, 12w snapshots or b1.9 pre-releases and only one Infdev, so those jars come from the BetaCraft and Omniarchive archives and are checked against known checksums.
 
 ## Known problems
 
