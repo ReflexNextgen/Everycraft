@@ -58,6 +58,12 @@ java Build.java all
 
 Old versions take under a minute. 1.13 and up take 3 to 7 minutes each and want 8GB of RAM or more. If you build more than one it does as many at once as your cores and RAM can handle.
 
+`java Build.java refresh` puts the current `web/` files into everything already in `build/`, no compiling.
+
+## Speed
+
+New installs start on fast graphics and normal render distance, change it in Options. If the graphics chip can't keep up in a world the resolution drops by itself, down to half. `?scale=1` on the end of the address keeps it at full, `?scale=0.5` sets it yourself.
+
 The three 2.0 versions need their jars, `2.0-red.jar`, `2.0-blue.jar` and `2.0-purple.jar`, in a folder called `extra/`. Without them they're skipped.
 
 Mojang's own list has no Indev, 12w snapshots or b1.9 pre-releases and only one Infdev, so those jars come from the BetaCraft and Omniarchive archives and are checked against known checksums.

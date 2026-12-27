@@ -83,6 +83,7 @@ const GLX = (() => {
   const use = { pos: false, nor: false, col: false, uv: new Array(8).fill(false) };
 
   const VS = f => `#version 300 es
+${f & 2048 ? '#extension GL_ANGLE_multi_draw : require\nuniform vec3 uOff[128];' : ''}
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec4 aUv;
 layout(location=2) in vec4 aCol;
@@ -94,7 +95,7 @@ uniform vec4 uGenOn, uGenEye;
 uniform vec3 uAmb, uLp0, uLp1, uLa0, uLa1, uLd0, uLd1;
 out vec4 vCol, vUv; out vec2 vLm, vU2; out float vFog;
 void main() {
-  vec4 p = vec4(aPos, 1.0), e = uMv * p;
+  vec4 p = vec4(aPos, 1.0), e = ${f & 2048 ? 'vec4(mat3(uMv) * aPos + uOff[gl_DrawID], 1.0)' : 'uMv * p'};
   gl_Position = uP * e;
   vCol = aCol;
   vFog = abs(e.z);
@@ -248,6 +249,7 @@ void main() {
       'uGenOn',
       'uGenEye',
       'uEnv',
+      'uOff',
     ])
       p.u[n] = gl.getUniformLocation(h, n);
     gl.useProgram(h);
@@ -259,7 +261,7 @@ void main() {
     return p;
   }
 
-  function prepare() {
+  function prepare(many) {
     if (user) {
       if (prog !== user) {
         gl.useProgram(user.h);
@@ -267,7 +269,7 @@ void main() {
       }
       return;
     }
-    let f = 0;
+    let f = many ? 2048 : 0;
     if (texOn[0]) f |= 1;
     if (texOn[1]) f |= 2;
     if (texOn[2]) f |= 1024;
@@ -403,6 +405,12 @@ void main() {
       use.uv[1] ? same(arr.uv[1]) : null,
       use.uv[2] ? same(arr.uv[2]) : null,
     );
+    if (b.slot && GRAIN % (f.s * 4)) unshare(b);
+    if (b.slot) {
+      drawSlot(b.slot, f, mode, first, count);
+      return;
+    }
+    flush();
     if (mode === 7) quads((first + count) >> 2);
     prepare();
     let v = b.vaos.get(f.key);
@@ -410,6 +418,156 @@ void main() {
     bindVao(v);
     consts(f);
     issue(mode, first, count);
+  }
+
+  const PAGE = 1 << 22,
+    GRAIN = 896,
+    pages = [];
+  const small = n => (n < 24576 ? 0.5 : 0);
+  function alloc(kind, grain, data, at, len) {
+    const n = Math.ceil(len / grain) * grain;
+    let page, hole;
+    if (n <= PAGE / 2)
+      for (const p of pages)
+        if (p.kind === kind && (hole = p.holes.find(h => h[1] >= n))) {
+          page = p;
+          break;
+        }
+    if (!page) {
+      const size = n <= PAGE / 2 ? Math.floor(PAGE / grain) * grain : n;
+      page = { kind, size, h: gl.createBuffer(), vaos: new Map(), holes: [(hole = [0, size])] };
+      pages.push(page);
+      gl.bindBuffer(gl.ARRAY_BUFFER, page.h);
+      gl.bufferData(gl.ARRAY_BUFFER, size, gl.STATIC_DRAW);
+    }
+    const slot = { page, off: hole[0], n };
+    hole[0] += n;
+    hole[1] -= n;
+    if (!hole[1]) page.holes.splice(page.holes.indexOf(hole), 1);
+    gl.bindBuffer(gl.ARRAY_BUFFER, page.h);
+    gl.bufferSubData(gl.ARRAY_BUFFER, slot.off, data, at, len);
+    return slot;
+  }
+  function release({ page, off, n }) {
+    const h = page.holes;
+    let i = h.findIndex(x => x[0] > off);
+    if (i < 0) i = h.length;
+    h.splice(i, 0, [off, n]);
+    if (i + 1 < h.length && off + n === h[i + 1][0]) {
+      h[i][1] += h[i + 1][1];
+      h.splice(i + 1, 1);
+    }
+    if (i && h[i - 1][0] + h[i - 1][1] === off) {
+      h[i - 1][1] += h[i][1];
+      h.splice(i, 1);
+    }
+    if (h[0][1] !== page.size || (page.size <= PAGE && pages.length < 8)) return;
+    for (const v of page.vaos.values()) {
+      if (vaoNow === v) bindVao(null);
+      gl.deleteVertexArray(v);
+    }
+    gl.deleteBuffer(page.h);
+    pages.splice(pages.indexOf(page), 1);
+  }
+  function unshare(b) {
+    flush();
+    b.h = gl.createBuffer();
+    gl.bindBuffer(gl.COPY_WRITE_BUFFER, b.h);
+    gl.bufferData(gl.COPY_WRITE_BUFFER, b.n, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.COPY_READ_BUFFER, b.slot.page.h);
+    gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, b.slot.off, 0, b.n);
+    release(b.slot);
+    b.slot = null;
+  }
+
+  const MANY = 128,
+    base = new Float32Array(12),
+    spare = [];
+  let multi = null,
+    runs = [],
+    pv = 0,
+    t0v = 0,
+    t1v = 0,
+    t2v = 0,
+    depthOn = true;
+  function emit(g) {
+    bindVao(g.vao);
+    gl.uniform3fv(prog.u.uOff, g.at, 0, g.n * 3);
+    stats.draws++;
+    if (g.mode === 7) multi.multiDrawElementsWEBGL(gl.TRIANGLES, g.counts, 0, gl.UNSIGNED_INT, g.firsts, 0, g.n);
+    else multi.multiDrawArraysWEBGL(g.mode === 8 ? 5 : g.mode === 9 ? 6 : g.mode, g.firsts, 0, g.counts, 0, g.n);
+    g.n = 0;
+  }
+  function flush() {
+    if (!runs.length) return;
+    const l = runs;
+    runs = [];
+    for (const g of l) {
+      if (g.n) emit(g);
+      spare.push(g);
+    }
+  }
+  function drawSlot(slot, f, mode, first, count) {
+    const page = slot.page;
+    first += slot.off / f.s;
+    if (mode === 7) {
+      if (count < 4) return;
+      if ((first + count) >> 2 > quadMax) {
+        flush();
+        quads((first + count) >> 2);
+      }
+    }
+    let vao = page.vaos.get(f.key);
+    if (!vao) {
+      flush();
+      page.vaos.set(f.key, (vao = makeVao(page.h, f)));
+    }
+    if (!multi || user || gen.on) {
+      flush();
+      prepare();
+      bindVao(vao);
+      consts(f);
+      issue(mode, first, count);
+      return;
+    }
+    const m = mv.s[mv.i];
+    let same =
+      runs.length && pv === proj.v && t0v === texm[0].v && t1v === texm[1].v && t2v === texm[2].v;
+    for (let i = 0; same && i < 12; i++) same = base[i] === m[i];
+    if (!same) {
+      flush();
+      base.set(m.subarray(0, 12));
+      pv = proj.v;
+      t0v = texm[0].v;
+      t1v = texm[1].v;
+      t2v = texm[2].v;
+      prepare(true);
+    }
+    consts(f);
+    let g = runs.find(x => x.vao === vao && x.mode === mode);
+    if (!g) {
+      if (runs.length && (!depthOn || on.has(3042) || !on.has(2929))) {
+        const o = runs.pop();
+        if (o.n) emit(o);
+        spare.push(o);
+      }
+      g = spare.pop() || {
+        at: new Float32Array(MANY * 3),
+        firsts: new Int32Array(MANY),
+        counts: new Int32Array(MANY),
+        n: 0,
+      };
+      g.vao = vao;
+      g.mode = mode;
+      runs.push(g);
+    }
+    const n = g.n++;
+    g.at[n * 3] = m[12];
+    g.at[n * 3 + 1] = m[13];
+    g.at[n * 3 + 2] = m[14];
+    g.firsts[n] = mode === 7 ? (first >> 2) * 24 : first;
+    g.counts[n] = mode === 7 ? (count >> 2) * 6 : count;
+    if (g.n === MANY) emit(g);
   }
 
   function gather(first, count) {
@@ -535,6 +693,7 @@ void main() {
   function drawNow(mode, count) {
     const f = G.f,
       s = f.s;
+    flush();
     if (G.len > STREAM - s * 4) {
       const m = compile(mode, count, G.data || MEM.u8().slice(G.off, G.off + G.len), f);
       drawMesh(m);
@@ -559,22 +718,14 @@ void main() {
   }
 
   function compile(mode, count, data, f) {
-    if (mode === 7) quads(count >> 2);
-    const vbo = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    return { mode, count, vbo, vao: makeVao(vbo, f), f };
+    return { mode, count, f, slot: alloc(f.s + small(data.length), f.s * 4, data, 0, data.length) };
   }
   function drawMesh(m) {
-    prepare();
-    bindVao(m.vao);
-    consts(m.f);
-    issue(m.mode, 0, m.count);
+    drawSlot(m.slot, m.f, m.mode, 0, m.count);
   }
   function freeMesh(m) {
-    if (vaoNow === m.vao) bindVao(null);
-    gl.deleteVertexArray(m.vao);
-    gl.deleteBuffer(m.vbo);
+    flush();
+    release(m.slot);
   }
 
   function mul(m) {
@@ -595,13 +746,18 @@ void main() {
     cur = matMode === 5888 ? mv : matMode === 5889 ? proj : texm[unit];
   }
 
-  const rec = f => (a, b, c, d, e, g) => {
+  const mat = f => (a, b, c, d, e, g) => {
     if (compiling) {
       compiling.push(() => f(a, b, c, d, e, g));
       return;
     }
     f(a, b, c, d, e, g);
   };
+  const rec = f =>
+    mat((a, b, c, d, e, g) => {
+      flush();
+      f(a, b, c, d, e, g);
+    });
 
   const floats = (a, n) => MEM.f32().slice(a >> 2, (a >> 2) + n);
 
@@ -715,6 +871,10 @@ void main() {
   }
 
   function cap(c, v) {
+    const was =
+      c === 3553 ? texOn[unit] : c >= 3168 && c <= 3171 ? !!(gen.on & (1 << (c - 3168))) : on.has(c);
+    if (was === v) return;
+    flush();
     if (c === 3553) texOn[unit] = v;
     else if (c >= 3168 && c <= 3171) {
       if (unit) return;
@@ -727,6 +887,7 @@ void main() {
     if (c === 3058) logic(v);
   }
 
+  const params = new WeakMap();
   const wrap = v => (v === 10496 ? 33071 : v);
   const store = { row: 0, rows: 0, px: 0 };
   function pixels(a, w, h, fmt, int) {
@@ -762,6 +923,7 @@ void main() {
   }
 
   const rawUpload = f => {
+    if (!store.row && !store.rows && !store.px) return f();
     gl.pixelStorei(3314, store.row);
     gl.pixelStorei(3315, store.rows);
     gl.pixelStorei(3316, store.px);
@@ -879,6 +1041,7 @@ void main() {
         powerPreference: 'high-performance',
       });
       if (!gl) throw new Error('This browser has no WebGL2');
+      multi = gl.getExtension('WEBGL_multi_draw');
       quadIdx = gl.createBuffer();
       stream = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, stream);
@@ -915,8 +1078,8 @@ void main() {
       resizeScreen();
       gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer(fbNow));
     },
-    enable: rec(c => cap(c, true)),
-    disable: rec(c => cap(c, false)),
+    enable: mat(c => cap(c, true)),
+    disable: mat(c => cap(c, false)),
     alphaFunc: rec((f, r) => {
       alpha.func = f;
       alpha.ref = r;
@@ -927,7 +1090,10 @@ void main() {
       gl.blendFunc(s, d);
     }),
     depthFunc: rec(f => gl.depthFunc(f)),
-    depthMask: rec(f => gl.depthMask(f)),
+    depthMask: rec(f => {
+      depthOn = !!f;
+      gl.depthMask(f);
+    }),
     cullFace: rec(f => gl.cullFace(f)),
     colorMask: rec((r, g, b, a) => {
       mask = [r, g, b, a];
@@ -948,18 +1114,25 @@ void main() {
       vp[3] = h;
       gl.viewport(x, y, w, h);
     }),
-    color: rec((r, g, b, a) => {
+    color: mat((r, g, b, a) => {
+      if (color[0] === r && color[1] === g && color[2] === b && color[3] === a) return;
+      flush();
       color[0] = r;
       color[1] = g;
       color[2] = b;
       color[3] = a;
     }),
-    normal: rec((x, y, z) => {
+    normal: mat((x, y, z) => {
+      if (normal[0] === x && normal[1] === y && normal[2] === z) return;
+      flush();
       normal[0] = x;
       normal[1] = y;
       normal[2] = z;
     }),
-    multiTex: rec((t, x, y) => {
+    multiTex: mat((t, x, y) => {
+      const o = t === 33985 ? lm : u2;
+      if (o[0] === x && o[1] === y) return;
+      flush();
       if (t === 33985) {
         lm[0] = x;
         lm[1] = y;
@@ -985,6 +1158,7 @@ void main() {
       if (p !== 8705) return;
       const c = [...floats(a, 4)],
         u = () => {
+          flush();
           env[unit].c = c;
           envV = ++ver;
         };
@@ -1000,6 +1174,7 @@ void main() {
       const v = floats(a, 4),
         i = c - 8192;
       const f = () => {
+        flush();
         if (unit) return;
         let r = v;
         if (p === 9474) {
@@ -1138,7 +1313,7 @@ void main() {
         }
       MEM.u8().set(px, a);
     },
-    activeTexture: rec(t => {
+    activeTexture: mat(t => {
       unit = t - 33984;
       gl.activeTexture(t);
       choose();
@@ -1147,30 +1322,30 @@ void main() {
       cunit = t - 33984;
     },
 
-    matrixMode: rec(m => {
+    matrixMode: mat(m => {
       matMode = m;
       choose();
     }),
-    loadIdentity: rec(() => {
+    loadIdentity: mat(() => {
       cur.s[cur.i].set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
       cur.v = ++ver;
     }),
-    push: rec(() => {
+    push: mat(() => {
       const n = ++cur.i;
       (cur.s[n] ||= new Float32Array(16)).set(cur.s[n - 1]);
     }),
-    pop: rec(() => {
+    pop: mat(() => {
       if (cur.i > 0) {
         cur.i--;
         cur.v = ++ver;
       }
     }),
-    translate: rec((x, y, z) => {
+    translate: mat((x, y, z) => {
       const a = cur.s[cur.i];
       for (let r = 0; r < 4; r++) a[12 + r] += a[r] * x + a[4 + r] * y + a[8 + r] * z;
       cur.v = ++ver;
     }),
-    scale: rec((x, y, z) => {
+    scale: mat((x, y, z) => {
       const a = cur.s[cur.i];
       for (let r = 0; r < 4; r++) {
         a[r] *= x;
@@ -1179,7 +1354,7 @@ void main() {
       }
       cur.v = ++ver;
     }),
-    rotate: rec((deg, x, y, z) => {
+    rotate: mat((deg, x, y, z) => {
       const l = Math.hypot(x, y, z);
       if (!l) return;
       x /= l;
@@ -1208,7 +1383,7 @@ void main() {
         1,
       ]);
     }),
-    ortho: rec((l, r, b, t, n, f) =>
+    ortho: mat((l, r, b, t, n, f) =>
       mul([
         2 / (r - l),
         0,
@@ -1228,7 +1403,7 @@ void main() {
         1,
       ]),
     ),
-    perspective: rec((fovy, asp, n, f) => {
+    perspective: mat((fovy, asp, n, f) => {
       const t = 1 / Math.tan((fovy * Math.PI) / 360);
       mul([t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, (2 * f * n) / (n - f), 0]);
     }),
@@ -1244,6 +1419,7 @@ void main() {
       if (p !== 2918) return;
       const c = floats(a, 4),
         f = () => {
+          flush();
           fog.c = c;
           fog.v = ++ver;
         };
@@ -1332,13 +1508,13 @@ void main() {
       if (l)
         for (let i = 0; i < l.length; i++) {
           const x = l[i];
-          x.vao ? drawMesh(x) : x();
+          x.slot ? drawMesh(x) : x();
         }
     },
     freeList(id) {
       const l = lists.get(id);
       if (!l) return;
-      for (const x of l) if (x.vao) freeMesh(x);
+      for (const x of l) if (x.slot) freeMesh(x);
       lists.delete(id);
     },
     deleteLists(id, n) {
@@ -1348,9 +1524,11 @@ void main() {
     genTexture() {
       return nextId++;
     },
-    bindTexture: rec((t, id) => {
-      bound[unit] = id;
+    bindTexture: mat((t, id) => {
       let x = textures.get(id);
+      if (bound[unit] === id && x) return;
+      flush();
+      bound[unit] = id;
       if (!x && id) {
         textures.set(id, (x = gl.createTexture()));
         gl.bindTexture(gl.TEXTURE_2D, x);
@@ -1363,14 +1541,27 @@ void main() {
     deleteTexture(id) {
       const t = textures.get(id);
       if (t) {
+        for (let i = 0; i < 8; i++) if (bound[i] === id) bound[i] = 0;
         gl.deleteTexture(t);
         textures.delete(id);
       }
     },
-    texParam: rec((t, p, v) => {
-      if (p !== 33169 && p !== 34049 && p !== 34046) gl.texParameteri(t, p, wrap(v));
+    texParam: mat((t, p, v) => {
+      if (p === 33169 || p === 34049 || p === 34046) return;
+      const o = textures.get(bound[unit]);
+      v = wrap(v);
+      if (o && t === 3553) {
+        let k = params.get(o);
+        if (!k) params.set(o, (k = {}));
+        if (k[p] === v) return;
+        k[p] = v;
+      }
+      flush();
+      gl.texParameteri(t, p, v);
     }),
     getTexParam(t, p) {
+      const k = params.get(textures.get(bound[unit]));
+      if (t === 3553 && k && p in k) return k[p];
       const v =
         t === 3553 && (p === 10240 || p === 10241 || p === 10242 || p === 10243)
           ? gl.getTexParameter(t, p)
@@ -1396,6 +1587,7 @@ void main() {
       if (compiling) {
         const px = pixels(a, w, h, fmt, int);
         compiling.push(() => {
+          flush();
           if (!l) sizes.set(bound[unit], [w, h, int]);
           gl.texImage2D(gl.TEXTURE_2D, l, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);
         });
@@ -1430,7 +1622,10 @@ void main() {
     texSub(l, x, y, w, h, fmt, a) {
       if (compiling) {
         const px = pixels(a, w, h, fmt, (sizes.get(bound[unit]) || [])[2]);
-        compiling.push(() => gl.texSubImage2D(gl.TEXTURE_2D, l, x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px));
+        compiling.push(() => {
+          flush();
+          gl.texSubImage2D(gl.TEXTURE_2D, l, x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        });
         return;
       }
       if (fmt === gl.RGBA)
@@ -1453,7 +1648,7 @@ void main() {
 
     genBuffer() {
       const id = nextId++;
-      buffers.set(id, { h: gl.createBuffer(), n: 0, vaos: new Map() });
+      buffers.set(id, { h: null, n: 0, slot: null, vaos: new Map() });
       return id;
     },
     bindBuffer(t, id) {
@@ -1463,6 +1658,13 @@ void main() {
       const b = buffers.get(bufNow);
       if (!b || t !== 34962) return;
       b.n = n;
+      if (b.slot) release(b.slot);
+      b.slot = null;
+      if (a && n && u === gl.STATIC_DRAW && !b.h) {
+        b.slot = alloc('buffer' + small(n), GRAIN, MEM.u8(), a, n);
+        return;
+      }
+      if (!b.h) b.h = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, b.h);
       if (a && n) gl.bufferData(gl.ARRAY_BUFFER, MEM.u8(), u, a, n);
       else gl.bufferData(gl.ARRAY_BUFFER, n, u);
@@ -1474,7 +1676,8 @@ void main() {
         if (vaoNow === v) bindVao(null);
         gl.deleteVertexArray(v);
       }
-      gl.deleteBuffer(b.h);
+      if (b.slot) release(b.slot);
+      if (b.h) gl.deleteBuffer(b.h);
       buffers.delete(id);
       if (bufNow === id) bufNow = 0;
     },
@@ -1664,5 +1867,18 @@ void main() {
       }
     },
   };
+  const calm = new Set(
+    (
+      'stats lists textures sizes gl init begin texCoord vertex end selectBuffer initNames pushName popName loadName multMatrix ' +
+      'getInt getInts texLevel clientActive client pointer drawArrays genLists newList callList deleteLists freeList genTexture getTexParam pixelStore genBuffer bindBuffer getFloat attribLoc ' +
+      'uniformLoc enable disable texParam color normal multiTex texEnvv texGenv fogv matrixMode loadIdentity push pop translate scale rotate ortho perspective bindTexture activeTexture'
+    ).split(' '),
+  );
+  for (const [k, f] of Object.entries(api))
+    if (typeof f === 'function' && !calm.has(k))
+      api[k] = (...a) => {
+        if (!compiling || k === 'endList') flush();
+        return f(...a);
+      };
   return api;
 })();

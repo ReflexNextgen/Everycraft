@@ -487,6 +487,34 @@ public class Build {
         }
     }
 
+    static void refresh() throws IOException {
+        List<Path> pages;
+        try (Stream<Path> s = Files.list(ROOT.resolve("build"))) {
+            pages = s.filter(p -> p.toString().endsWith(".html")).sorted().toList();
+        }
+        for (Path p : pages) {
+            String page = Files.readString(p);
+            int from = page.indexOf("<script>\nconst MEM =");
+            int rt = page.indexOf("<script>\nconst RealWeakRef =");
+            int to = rt < 0 ? -1 : page.indexOf("\n</script>\n", rt);
+            if (from < 0 || to < 0) {
+                System.out.println(p.getFileName() + " skipped, too old");
+                continue;
+            }
+            StringBuilder b = new StringBuilder(page.length() + 100000).append(page, 0, from);
+            for (String f : List.of("gl.js", "net.js", "rt.js"))
+                b.append("<script>\n")
+                        .append(
+                                Files.readString(ROOT.resolve("web/" + f))
+                                        .replace("</script", "<\\/script"))
+                        .append("\n</script>\n");
+            Path part = p.resolveSibling(p.getFileName() + ".part");
+            Files.writeString(part, b.append(page, to + 11, page.length()));
+            Files.move(part, p, StandardCopyOption.REPLACE_EXISTING);
+            System.out.println(p.getFileName() + " updated");
+        }
+    }
+
     static synchronized void runHook(String v, String result) {
         String s = System.getenv("AFTER");
         if (s == null) return;
@@ -510,7 +538,11 @@ public class Build {
         if (a.length == 0) {
             System.out.println(
                     "java Build.java 1.8.9 b1.7.3   build one or more versions\njava Build.java 1.8..1.12.2    build a range\n"
-                            + "java Build.java classic        or alpha, beta, all, snapshots\njava Build.java list           every version there is\njava Build.java scan 1.8.9     list what the jars call");
+                            + "java Build.java classic        or alpha, beta, all, snapshots\njava Build.java list           every version there is\njava Build.java refresh        put the current web/ files in every finished build\njava Build.java scan 1.8.9     list what the jars call");
+            return;
+        }
+        if (a[0].equals("refresh")) {
+            refresh();
             return;
         }
         Map<String, String> urls = new LinkedHashMap<>();

@@ -940,8 +940,41 @@ const RT = (() => {
   }
   const drop = t => (t < 0 ? ticks.delete(t) : clearTimeout(t));
 
+  const OPTIONS = '/home/.minecraft/options.txt';
+  const DEFAULTS = [
+    'viewDistance:1',
+    'renderDistance:8',
+    'fancyGraphics:false',
+    'graphicsMode:0',
+    'renderClouds:fast',
+    'particles:1',
+    'entityShadows:false',
+    '',
+  ].join('\n');
+  const fixed = +new URLSearchParams(location.search).get('scale') || 0;
+  let scale = fixed ? Math.min(1, Math.max(0.25, fixed)) : 1,
+    began = 0,
+    frames = 0,
+    late = 0;
+  function pace(ready) {
+    if (fixed || !locked || document.hidden) {
+      frames = 0;
+      return;
+    }
+    if (!frames++) {
+      began = performance.now();
+      late = 0;
+    }
+    if (!ready) late++;
+    if (frames < 91) return;
+    const fps = 90000 / (performance.now() - began);
+    frames = 0;
+    if (fps > 54 || late < 45 || scale <= 0.5) return;
+    scale = Math.max(0.5, scale * Math.max(0.75, Math.sqrt(fps / 60)));
+    size();
+  }
   function size() {
-    const r = window.devicePixelRatio || 1;
+    const r = (window.devicePixelRatio || 1) * scale;
     canvas.width = Math.max(1, Math.round(innerWidth * r));
     canvas.height = Math.max(1, Math.round(innerHeight * r));
   }
@@ -1022,11 +1055,12 @@ const RT = (() => {
                 new Promise(ok => {
                   state.frames++;
                   GLX.present();
-                  const ready = GLX.caughtUp(),
-                    go = () => {
-                      beat = performance.now();
-                      ok();
-                    };
+                  const ready = GLX.caughtUp();
+                  pace(ready);
+                  const go = () => {
+                    beat = performance.now();
+                    ok();
+                  };
                   if (document.hidden) later(go, 50);
                   else if (ready && performance.now() - beat > 16) {
                     turns.push(go);
@@ -1127,6 +1161,7 @@ const RT = (() => {
         fs.make(p, false, v, 1, true);
       }
       await openDb(cfg.version);
+      if (!nodes.has(OPTIONS)) fs.make(OPTIONS, false, new TextEncoder().encode(DEFAULTS));
       setInterval(flush, 3000);
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) flush();
