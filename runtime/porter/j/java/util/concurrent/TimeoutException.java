@@ -1,0 +1,9 @@
+package porter.j.java.util.concurrent;
+
+public class TimeoutException extends Exception {
+    public TimeoutException() {}
+
+    public TimeoutException(String s) {
+        super(s);
+    }
+}
