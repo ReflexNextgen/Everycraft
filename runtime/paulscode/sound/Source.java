@@ -1,7 +1,7 @@
 package paulscode.sound;
 
 public class Source {
-    public boolean preLoad;
+    public boolean preLoad, toPlay, toStream;
     private final String id;
     private final SoundSystem system;
     boolean paused;

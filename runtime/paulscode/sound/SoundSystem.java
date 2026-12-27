@@ -7,6 +7,7 @@ import porter.net.URL;
 public class SoundSystem {
     protected Library soundLibrary = new Library();
     private float master = 1;
+    private int quick;
 
     static boolean live(String id) {
         return playing0(id);
@@ -48,6 +49,19 @@ public class SoundSystem {
             float d) {
         make(id, load(u), loop, x, y, z, att, d);
         soundLibrary.sources.put(id, new Source(id, this));
+    }
+
+    public String quickPlay(
+            boolean p, URL u, String n, boolean loop, float x, float y, float z, int att, float d) {
+        String id = "quick-" + ++quick;
+        newSource(p, id, u, n, loop, x, y, z, att, d);
+        play(id);
+        return id;
+    }
+
+    public String quickStream(
+            boolean p, URL u, String n, boolean loop, float x, float y, float z, int att, float d) {
+        return quickPlay(p, u, n, loop, x, y, z, att, d);
     }
 
     @JSBody(
