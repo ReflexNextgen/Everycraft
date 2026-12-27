@@ -53,11 +53,13 @@ java Build.java all
 
 `java Build.java nosound 1.16.5` leaves out every sound for a much smaller file. `full` instead keeps the long nether and underwater ambience, which is off by default because it's huge.
 
-`classic`, `alpha` and `beta` build that whole group. `snapshots` builds the 429 snapshots, pre-releases and April Fools versions, and `list` prints every version there is. Files go in `build/`.
+`classic`, `alpha` and `beta` build that whole group. `snapshots` builds the 476 snapshots, pre-releases and April Fools versions, and `list` prints every version there is. Files go in `build/`.
 
 Old versions take under a minute. 1.13 and up take 3 to 7 minutes each and want 8GB of RAM or more. If you build more than one it does as many at once as your cores and RAM can handle.
 
 The three 2.0 versions need their jars, `2.0-red.jar`, `2.0-blue.jar` and `2.0-purple.jar`, in a folder called `extra/`. Without them they're skipped.
+
+Mojang's own list has no 12w snapshots, so those jars come from the BetaCraft archive and are checked against known checksums.
 
 ## Known problems
 
