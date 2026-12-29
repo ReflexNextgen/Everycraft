@@ -1,8 +1,8 @@
 # Everycraft
 
-Old Minecraft versions in the browser, from rd-132211 to 1.16.5.
+Old Minecraft browser versions (rd-132211 to 1.16.5).
 
-Give it a version and it downloads the original client jar, rewrites the bytecode so Java and LWJGL calls go to a web runtime, then compiles it to WebAssembly with TeaVM. You get one HTML file that works offline. There are no mappings and no patches for single versions.
+Give it a version and it downloads the original client JAR, rewrites the bytecode so that the Java and LWJGL calls go to the web runtime, compiles it to WebAssembly via TeaVM and you end up with a single HTML file that works offline. There are no mappings and no patches for individual versions.
 
 - `tool/` the jar rewriter
 - `runtime/` the parts of the JDK that TeaVM is missing, plus LWJGL 2 and 3
@@ -18,7 +18,7 @@ Give it a version and it downloads the original client jar, rewrites the bytecod
 - Beta 1.0 to 1.8.1
 - Release 1.0 to 1.16.5
 
-The snapshots between them can be built too, but most of those have never been tried. April Fools is in there too: 2.0-red, 2.0-blue, 2.0-purple, 15w14a, 1.RV-Pre1, 3D Shareware v1.34 and 20w14infinite.
+The ones between them can be constructed too, though the majority of those have never actually been attempted. April Fools is in there as well: 2.0-red, 2.0-blue, 2.0-purple, 15w14a, 1.RV-Pre1, 3D Shareware v1.34 and 20w14infinite.
 
 ## Playing
 
@@ -29,17 +29,17 @@ Needs Chrome or Edge 137 or newer. Open the HTML file and click the game to grab
 
 ## Multiplayer
 
-**LAN, 1.3 and up.** Press Open to LAN and the game says what port it's on. That number is the join code. Your friend goes to Multiplayer, Direct Connect and types just the number. Both of you need the same version.
+**LAN 1.3 and up.** Press Open to LAN and the game will tell you what port it's on. That number is the join code. Your friend then goes to Multiplayer, Direct Connect and just types in that number. Both of you have to be running the same version.
 
-It uses the public Eaglercraft relays to find each other, then the browsers talk directly. Anyone with the code can join and names aren't checked. The host has to keep the tab open. Eaglercraft itself can't join these worlds. To use other relays change `RELAYS` at the top of `web/net.js`, both players need the same list.
+They use the public Eaglercraft relays to find each other and then talk directly to each other. Anyone with the code can join and names aren't checked. The host has to keep the tab open. Eaglercraft itself can't join these worlds. To use other relays you'd change the RELAYS at the top of web/net.js and both players would have to have the same list.
 
-**Eaglercraft servers, 1.7 and up.** Type the address like `wss://example.com`. The server has to accept the version you're on, most are 1.8.
+* Eaglercraft servers (1.7 and up). Enter the address as `wss://example.com`. The server has to support the version you're on, most will be 1.8.
 
 **1.5.2** joins servers that take Eaglercraft 1.5.2.
 
-**Everything else** sends the normal protocol over the WebSocket, so it needs a server of that version behind a WebSocket to TCP proxy.
+* Everything else just sends the normal protocol over the WebSocket so it requires a server of that version sitting behind a WebSocket to TCP proxy.
 
-Normal Minecraft servers don't work since browsers can't open TCP connections. Servers that ask for a password before you're in don't work either, `/login` in chat is fine.
+Standard Minecraft servers won't work as browsers can't open TCP connections. Servers that prompt for a password prior to you getting in won't work. /login in chat is fine though.
 
 ## Building
 
@@ -52,25 +52,25 @@ java Build.java alpha
 java Build.java all
 ```
 
-`java Build.java nosound 1.16.5` leaves out every sound for a much smaller file. `full` instead keeps the long nether and underwater ambience, which is off by default because it's huge.
+`java Build.java nosound 1.16.5` omits every sound and results in a considerably smaller file. `full` on the other hand will retain the full nether and underwater ambience (which is off by default as it's massive).
 
-`classic`, `alpha` and `beta` build that whole group. `snapshots` builds the 483 snapshots, pre-releases and April Fools versions, and `list` prints every version there is. Files go in `build/`.
+`classic`, `alpha` and `beta` build make up that whole group. The `snapshots` build is the 483 snapshots, pre-releases and April Fools versions. `list` will print out every version. Files go into `build/`.
 
-Old versions take under a minute. 1.13 and up take 3 to 7 minutes each and want 8GB of RAM or more. If you build more than one it does as many at once as your cores and RAM can handle.
+The older versions take under a minute. 1.13 and above take 3 to 7 minutes each and require 8GB of RAM or more. If you're building more than one it will build as many at once as your cores and RAM will allow.
 
-`java Build.java refresh` puts the current `web/` files into everything already in `build/`, no compiling.
+`java Build.java refresh` takes the current web/ files and puts them into everything that's already in build/ (i.e. no compiling).
 
 ## Speed
 
-New installs start on fast graphics and normal render distance, change it in Options. If the graphics chip can't keep up in a world the resolution drops by itself, down to half. `?scale=1` on the end of the address keeps it at full, `?scale=0.5` sets it yourself.
+New installs will start off on fast graphics and normal render distance (you can change that in Options). If the graphics card can't cope in a world it will drop the resolution down to half automatically. You can keep it at full with `?scale=1` on the end of the address, or set it yourself with `?scale=0.5`.
 
-The three 2.0 versions need their jars, `2.0-red.jar`, `2.0-blue.jar` and `2.0-purple.jar`, in a folder called `extra/`. Without them they're skipped.
+The three 2.0 versions require their jars (2.0-red.jar, 2.0-blue.jar and 2.0-purple.jar) to be in an 'extra/' folder. They'll be skipped if the jars aren't present.
 
-Mojang's own list has no Indev, 12w snapshots or b1.9 pre-releases and only one Infdev, so those jars come from the BetaCraft and Omniarchive archives and are checked against known checksums.
+Mojang's own list has nothing in it for Indev, the 12w snapshots or the b1.9 pre-releases and only one Infdev so those jars are pulled from the BetaCraft and Omniarchive archives and checked against known checksums.
 
 ## Known problems
 
-- a1.2.3 crashes when you make a world. The original did too, Mojang fixed it in a1.2.3_01
+- a1.2.3 crashes if you try to make a world. The original did too, Mojang fixed it in a1.2.3_01
 
 ## Not done yet
 
@@ -82,7 +82,7 @@ Mojang's own list has no Indev, 12w snapshots or b1.9 pre-releases and only one 
 
 ## Credits
 
-[TeaVM](https://teavm.org) does the compiling. The multiplayer protocol is from Eaglercraft by lax1dude and ayunami2000.
+[TeaVM](https://teavm.org) does the compiling. The multiplayer protocol is from Eaglercraft (lax1dude and ayunami2000).
 
 ## Game files
 
